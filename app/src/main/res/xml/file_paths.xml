@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 分享海报的临时图片 -->
+    <cache-path name="share" path="share/" />
+    <!-- 自更新下载的 APK -->
+    <cache-path name="update" path="update/" />
+</paths>

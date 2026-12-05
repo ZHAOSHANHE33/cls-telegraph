@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 腾讯板块榜接口只提供 http（https 证书不受信任），仅放行该域名 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">proxy.finance.qq.com</domain>
+    </domain-config>
+</network-security-config>

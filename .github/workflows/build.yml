@@ -52,13 +52,27 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
 
+      - name: Generate changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          {
+            echo "## 更新内容"
+            echo ""
+            if [ -n "$PREV" ]; then
+              git log ${PREV}..HEAD --pretty=format:"- %s" | grep -v "^- ci:" || true
+            else
+              git log -8 --pretty=format:"- %s"
+            fi
+            echo ""
+            echo ""
+            echo "安装包体积约 $(du -h app/build/outputs/apk/release/*.apk | cut -f1 | head -1)。"
+          } > CHANGELOG.md
+          cat CHANGELOG.md
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: app/build/outputs/apk/release/*.apk
-          generate_release_notes: true
-          body: |
-            ## 财联社电报 ${{ github.ref_name }}
-
-            自动构建于 GitHub Actions。
+          body_path: CHANGELOG.md

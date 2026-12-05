@@ -50,6 +50,8 @@ fun UpdateSheet(onDismiss: () -> Unit) {
     var progress by remember { mutableStateOf(0) }
     var sourceLabel by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var downloadedMb by remember { mutableStateOf(0.0) }
+    var speedKb by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         AppUpdate.fetchLatest()
@@ -97,21 +99,26 @@ fun UpdateSheet(onDismiss: () -> Unit) {
                         text = "发现 v${r?.version ?: ""}",
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFFE0403A)),
                     )
-                    if (!r?.notes.isNullOrBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        BasicText(
-                            text = r.notes.take(220),
-                            style = TextStyle(fontSize = 11.5.sp, lineHeight = 18.sp, color = Color(0xFF5F5E5A)),
-                        )
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    BasicText(
+                        text = "更新内容",
+                        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFF7A7F88)),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(
+                        text = r?.notes?.take(400)?.ifBlank { "（本次更新未填写说明）" } ?: "（无）",
+                        style = TextStyle(fontSize = 11.5.sp, lineHeight = 18.sp, color = Color(0xFF5F5E5A)),
+                    )
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton("下载并安装") {
                         val url = r?.apkUrl ?: return@PrimaryButton
                         stage = Stage.Downloading
                         scope.launch {
-                            AppUpdate.download(ctx, url) { src, p, _ ->
-                                sourceLabel = src.label
-                                if (p >= 0) progress = p
+                            AppUpdate.download(ctx, url) { pg ->
+                                sourceLabel = pg.source.label
+                                if (pg.percent >= 0) progress = pg.percent
+                                downloadedMb = pg.bytes / 1024.0 / 1024.0
+                                speedKb = (pg.speedBps / 1024).toInt()
                             }.onSuccess { file ->
                                 if (!AppUpdate.canInstall(ctx)) {
                                     message = "需要先允许安装未知来源应用"
@@ -130,8 +137,17 @@ fun UpdateSheet(onDismiss: () -> Unit) {
 
                 Stage.Downloading -> {
                     BasicText(
-                        text = "下载中 ${if (progress > 0) "$progress%" else "…"} · ${sourceLabel}",
-                        style = TextStyle(fontSize = 12.sp, color = Color(0xFF5F5E5A)),
+                        text = if (progress > 0) "下载中 $progress%" else "下载中…",
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A1A1A)),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(
+                        text = buildString {
+                            append(String.format("%.2f MB", downloadedMb))
+                            if (speedKb > 0) append(" · $speedKb KB/s")
+                            if (sourceLabel.isNotBlank()) append(" · $sourceLabel")
+                        },
+                        style = TextStyle(fontSize = 11.sp, color = Color(0xFF7A7F88)),
                     )
                     Spacer(Modifier.height(10.dp))
                     Box(

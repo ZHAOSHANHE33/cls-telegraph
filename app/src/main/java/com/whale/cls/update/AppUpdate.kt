@@ -119,11 +119,19 @@ object AppUpdate {
         Direct("GitHub 直连", ""),
     }
 
-    /** 下载 APK 到 cacheDir，返回文件；失败换下一个源 */
+    /** 下载进度：源 / 百分比(-1 表示未知) / 已下载字节 / 速度(字节每秒) */
+    data class Progress(val source: Source, val percent: Int, val bytes: Long, val speedBps: Long)
+
+    /**
+     * 下载 APK 到 cacheDir。
+     *
+     * 卡住检测：每 8 秒检查一次下载量，低于 25KB/s 直接放弃当前源换下一个。
+     * 光有 readTimeout 不够——慢速而持续的数据流不会触发超时，会一直爬。
+     */
     suspend fun download(
         ctx: Context,
         apkUrl: String,
-        onProgress: (Source, Int, Long) -> Unit = { _, _, _ -> },
+        onProgress: (Progress) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
         val outDir = File(ctx.cacheDir, "update").apply { mkdirs() }
         var lastError: Throwable? = null
@@ -132,38 +140,68 @@ object AppUpdate {
             val url = src.prefix + apkUrl
             try {
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = TIMEOUT
-                    readTimeout = 30_000
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "ClsTelegraph/${BuildConfig.VERSION_NAME}")
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     conn.disconnect()
+                    lastError = IllegalStateException("HTTP $code")
                     continue
                 }
+
                 val total = conn.contentLengthLong
                 val file = File(outDir, "cls-update-${System.currentTimeMillis()}.apk")
+
                 conn.inputStream.use { input ->
                     FileOutputStream(file).use { out ->
                         val buf = ByteArray(64 * 1024)
                         var done = 0L
                         var lastReport = 0L
+                        var lastCheckBytes = 0L
+                        var lastCheckAt = System.currentTimeMillis()
+                        var aborted = false
+
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
                             out.write(buf, 0, n)
                             done += n
-                            if (done - lastReport > 256 * 1024) {
+
+                            val now = System.currentTimeMillis()
+                            val elapsed = now - lastCheckAt
+                            if (elapsed >= 8000) {
+                                val speed = (done - lastCheckBytes) * 1000 / elapsed
+                                if (speed < 25 * 1024) {
+                                    aborted = true
+                                    break
+                                }
+                                lastCheckBytes = done
+                                lastCheckAt = now
+                            }
+
+                            if (done - lastReport >= 64 * 1024) {
                                 lastReport = done
                                 val pct = if (total > 0) ((done * 100) / total).toInt() else -1
-                                onProgress(src, pct, done)
+                                val speed = if (elapsed > 0) (done - lastCheckBytes) * 1000 / maxOf(elapsed, 1) else 0
+                                onProgress(Progress(src, pct, done, speed))
                             }
+                        }
+
+                        if (aborted) {
+                            out.flush()
                         }
                     }
                 }
                 conn.disconnect()
 
+                if (file.length() < 100 * 1024) {
+                    file.delete()
+                    lastError = IllegalStateException("下载中断")
+                    continue
+                }
                 if (total > 0 && file.length() < total * 9 / 10) {
                     file.delete()
                     lastError = IllegalStateException("下载不完整")

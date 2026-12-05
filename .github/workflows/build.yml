@@ -23,14 +23,19 @@ jobs:
           java-version: '17'
           distribution: temurin
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install platform and build tools
+      - name: Inspect Android SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37.1" "build-tools;37.0.0" \
-            || sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_HOME/platforms" 2>/dev/null | tail -10 || true
+          ls "$ANDROID_HOME/build-tools" 2>/dev/null | tail -10 || true
+
+      - name: Install required platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" \
+            || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" \
+            || echo "平台安装失败，尝试使用已有版本"
 
       - name: Build release APK
         run: |

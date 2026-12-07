@@ -233,6 +233,101 @@ object ClsApi {
     ): String? = request(url, null, referer)
 
     /**
+     * 金十快讯（A 股相关）。
+     *
+     * 走 flash.jin10.com 的公开接口，按 remark 里的股票代码（.SZ/.SH/.BJ）筛选，
+     * 精确度远高于关键词匹配：公司公告、板块异动都能命中，也不会混进美股。
+     * VIP 锁定内容（data.lock）正文为空，直接跳过。
+     */
+    suspend fun jin10Flash(maxTime: String? = null): List<Telegraph> = withContext(Dispatchers.IO) {
+        val url = buildString {
+            append("https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1")
+            if (!maxTime.isNullOrBlank()) {
+                append("&max_time=")
+                append(java.net.URLEncoder.encode(maxTime, "UTF-8"))
+            }
+        }
+        val raw = jin10Request(url)
+        if (raw.isNullOrBlank()) return@withContext emptyList()
+
+        val out = mutableListOf<Telegraph>()
+        runCatching {
+            val arr = org.json.JSONObject(raw).optJSONArray("data") ?: return@runCatching
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val d = o.optJSONObject("data") ?: continue
+                if (d.optBoolean("lock")) continue
+
+                val names = mutableListOf<String>()
+                val remarks = o.optJSONArray("remark")
+                if (remarks != null) {
+                    for (j in 0 until remarks.length()) {
+                        val r = remarks.optJSONObject(j) ?: continue
+                        val sym = r.optString("symbol")
+                        if (Regex("\\.(SZ|SH|BJ)$", RegexOption.IGNORE_CASE).containsMatchIn(sym)) {
+                            val nm = r.optString("title")
+                            if (nm.isNotBlank()) names += nm
+                        }
+                    }
+                }
+                if (names.isEmpty()) continue
+
+                var text = d.optString("content").trim()
+                if (text.isBlank()) text = d.optString("title").trim()
+                if (text.isBlank()) continue
+                text = text.replace(Regex("<[^>]+>"), "").trim()
+
+                val idStr = o.optString("id")
+                out += Telegraph(
+                    id = idStr.takeLast(13).toLongOrNull() ?: idStr.hashCode().toLong(),
+                    content = text,
+                    title = "",
+                    ctime = parseJin10Time(o.optString("time")),
+                    level = if (o.optInt("important") > 0) "A" else "C",
+                    bold = false,
+                    subjects = emptyList(),
+                    stocks = names.distinct(),
+                    readingNum = 0,
+                    images = emptyList(),
+                    commentNum = 0,
+                )
+            }
+        }
+        out
+    }
+
+    private fun parseJin10Time(s: String): Long = runCatching {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA)
+            .parse(s)?.time?.div(1000) ?: 0L
+    }.getOrDefault(0L)
+
+    /** 秒级时间戳转回金十的 max_time 格式 */
+    fun tsToJin10(ts: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA)
+            .format(java.util.Date(ts * 1000))
+
+    private fun jin10Request(url: String): String? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Referer", "https://flash.jin10.com/")
+                setRequestProperty("x-app-id", "bVBF4FyRTn5NJF5n")
+                setRequestProperty("x-version", "1.0.0")
+            }
+            if (conn.responseCode !in 200..299) return null
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    /**
      * 市场温度 + 三大指数。
      * 温度取自财联社首页「看盘」区块渲染出的官方热度值（形如「市场热度：11.0°」），
      * 指数走腾讯行情（财联社未开放指数接口）。

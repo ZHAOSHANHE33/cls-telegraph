@@ -93,6 +93,7 @@ data class FeedTab(val label: String, val category: String)
 
 private val FEED_TABS = listOf(
     FeedTab("全部", ""),
+    FeedTab("金十", "jin10"),
     FeedTab("加红", "red"),
     FeedTab("公司", "announcement"),
     FeedTab("看盘", "watch"),
@@ -162,6 +163,11 @@ fun FeedScreen(
     var searchEnd by remember { mutableStateOf(false) }
 
     /** 切换频道或日期：清空旧数据，从最新重新拉取 */
+    /** 统一取数：金十频道走 flash-api（按股票代码筛 A 股），其余走财联社 */
+    suspend fun page(cat: String, cursor: Long?, rn: Int): List<Telegraph> =
+        if (cat == "jin10") ClsApi.jin10Flash(cursor?.let { ClsApi.tsToJin10(it) })
+        else ClsApi.fetch(cat, cursor, rn)
+
     suspend fun reload(showLoading: Boolean) {
         if (showLoading) {
             loading = true
@@ -180,9 +186,9 @@ fun FeedScreen(
 
         // 「今天」直接拉最新；只有历史日期才用 endTs 定位
         val first = if (dateIndex == 0) {
-            ClsApi.fetch(tab.category, null, 20)
+            page(tab.category, null, 20)
         } else {
-            ClsApi.fetch(tab.category, date.endTs, 20)
+            page(tab.category, date.endTs, 20)
         }
         pool = first.filter { it.ctime <= date.endTs }
 
@@ -199,7 +205,7 @@ fun FeedScreen(
             error = null
         }
         val tab = FEED_TABS[tabIndex]
-        val fresh = ClsApi.fetch(tab.category, null, 20)
+        val fresh = page(tab.category, null, 20)
         if (fresh.isEmpty()) {
             if (pool.isEmpty()) error = "没拿到电报，检查网络后重试"
         } else {
@@ -235,7 +241,7 @@ fun FeedScreen(
         }
         scope.launch {
             loadingMore = true
-            val more = ClsApi.fetch(tab.category, cursor, 20)
+            val more = page(tab.category, cursor, 20)
             val ids = pool.map { it.id }.toSet()
             val add = more.filter {
                 it.id !in ids && it.ctime >= date.startTs && it.ctime <= date.endTs

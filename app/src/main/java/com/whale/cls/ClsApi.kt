@@ -239,59 +239,91 @@ object ClsApi {
      * 精确度远高于关键词匹配：公司公告、板块异动都能命中，也不会混进美股。
      * VIP 锁定内容（data.lock）正文为空，直接跳过。
      */
-    suspend fun jin10Flash(maxTime: String? = null): List<Telegraph> = withContext(Dispatchers.IO) {
-        val url = buildString {
-            append("https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1")
-            if (!maxTime.isNullOrBlank()) {
-                append("&max_time=")
-                append(java.net.URLEncoder.encode(maxTime, "UTF-8"))
-            }
-        }
-        val raw = jin10Request(url)
-        if (raw.isNullOrBlank()) return@withContext emptyList()
-
+    /**
+     * 金十快讯（A 股相关）。
+     *
+     * 金十原始流里 A 股只占一成左右，单页 20 条常筛出 2~3 条。
+     * 这里连续翻 [maxPages] 页，凑够 [target] 条就停，避免列表太短。
+     * 筛选依据是 remark 里的股票代码（.SZ/.SH/.BJ），比关键词准；
+     * data.lock 为 true 的是 VIP 内容，正文为空，直接跳过。
+     */
+    suspend fun jin10Flash(
+        maxTime: String? = null,
+        target: Int = 12,
+        maxPages: Int = 4,
+    ): List<Telegraph> = withContext(Dispatchers.IO) {
         val out = mutableListOf<Telegraph>()
-        runCatching {
-            val arr = org.json.JSONObject(raw).optJSONArray("data") ?: return@runCatching
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val d = o.optJSONObject("data") ?: continue
-                if (d.optBoolean("lock")) continue
+        val seen = mutableSetOf<Long>()
+        var cursor = maxTime
+        var pages = 0
 
-                val names = mutableListOf<String>()
-                val remarks = o.optJSONArray("remark")
-                if (remarks != null) {
-                    for (j in 0 until remarks.length()) {
-                        val r = remarks.optJSONObject(j) ?: continue
-                        val sym = r.optString("symbol")
-                        if (Regex("\\.(SZ|SH|BJ)$", RegexOption.IGNORE_CASE).containsMatchIn(sym)) {
-                            val nm = r.optString("title")
-                            if (nm.isNotBlank()) names += nm
+        while (pages < maxPages && out.size < target) {
+            val url = buildString {
+                append("https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1")
+                if (!cursor.isNullOrBlank()) {
+                    append("&max_time=")
+                    append(java.net.URLEncoder.encode(cursor, "UTF-8"))
+                }
+            }
+            val raw = jin10Request(url)
+            if (raw.isNullOrBlank()) break
+            pages++
+
+            var lastTime = ""
+            runCatching {
+                val arr = org.json.JSONObject(raw).optJSONArray("data") ?: return@runCatching
+                if (arr.length() == 0) return@runCatching
+
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val t = o.optString("time")
+                    if (t.isNotBlank()) lastTime = t
+                    if (out.size >= target) continue
+
+                    val d = o.optJSONObject("data") ?: continue
+                    if (d.optBoolean("lock")) continue
+
+                    val names = mutableListOf<String>()
+                    val remarks = o.optJSONArray("remark")
+                    if (remarks != null) {
+                        for (j in 0 until remarks.length()) {
+                            val r = remarks.optJSONObject(j) ?: continue
+                            val sym = r.optString("symbol")
+                            if (Regex("\\.(SZ|SH|BJ)$", RegexOption.IGNORE_CASE).containsMatchIn(sym)) {
+                                val nm = r.optString("title")
+                                if (nm.isNotBlank()) names += nm
+                            }
                         }
                     }
+                    if (names.isEmpty()) continue
+
+                    var text = d.optString("content").trim()
+                    if (text.isBlank()) text = d.optString("title").trim()
+                    if (text.isBlank()) continue
+                    text = text.replace(Regex("<[^>]+>"), "").trim()
+
+                    val idStr = o.optString("id")
+                    val id = idStr.takeLast(13).toLongOrNull() ?: idStr.hashCode().toLong()
+                    if (!seen.add(id)) continue
+
+                    out += Telegraph(
+                        id = id,
+                        content = text,
+                        title = "",
+                        ctime = parseJin10Time(t),
+                        level = if (o.optInt("important") > 0) "A" else "C",
+                        bold = false,
+                        subjects = emptyList(),
+                        stocks = names.distinct(),
+                        readingNum = 0,
+                        images = emptyList(),
+                        commentNum = 0,
+                    )
                 }
-                if (names.isEmpty()) continue
-
-                var text = d.optString("content").trim()
-                if (text.isBlank()) text = d.optString("title").trim()
-                if (text.isBlank()) continue
-                text = text.replace(Regex("<[^>]+>"), "").trim()
-
-                val idStr = o.optString("id")
-                out += Telegraph(
-                    id = idStr.takeLast(13).toLongOrNull() ?: idStr.hashCode().toLong(),
-                    content = text,
-                    title = "",
-                    ctime = parseJin10Time(o.optString("time")),
-                    level = if (o.optInt("important") > 0) "A" else "C",
-                    bold = false,
-                    subjects = emptyList(),
-                    stocks = names.distinct(),
-                    readingNum = 0,
-                    images = emptyList(),
-                    commentNum = 0,
-                )
             }
+
+            if (lastTime.isBlank() || lastTime == cursor) break
+            cursor = lastTime
         }
         out
     }

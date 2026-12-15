@@ -819,10 +819,10 @@ private fun CommentRow(
             if (c.zan > 0) {
                 Spacer(Modifier.height(2.dp))
                 BasicText(
-                    text = "👍 ${c.zan}",
+                    text = "赞 ${c.zan}",
                     style = TextStyle(
-                        fontSize = 10.sp,
-                        color = colors.accent.copy(alpha = 0.8f),
+                        fontSize = 9.5.sp,
+                        color = colors.accent.copy(alpha = 0.7f),
                     ),
                 )
             }

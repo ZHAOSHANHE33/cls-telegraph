@@ -639,6 +639,66 @@ private fun TelegraphCard(
     }
 }
 
+/** 财联社评论里的 [强] 一类占位符 → emoji */
+private val EMOJI_MAP = mapOf(
+    "[强]" to "👍",
+    "[赞]" to "👍",
+    "[微笑]" to "😊",
+    "[大笑]" to "😄",
+    "[笑哭]" to "😂",
+    "[捂脸]" to "🤦",
+    "[吃瓜]" to "🍉",
+    "[机智]" to "🤔",
+    "[思考]" to "🤔",
+    "[狗头]" to "🐶",
+    "[流泪]" to "😭",
+    "[加油]" to "💪",
+    "[握手]" to "🤝",
+    "[爱心]" to "❤️",
+    "[玫瑰]" to "🌹",
+    "[鼓掌]" to "👏",
+    "[庆祝]" to "🎉",
+    "[红包]" to "🧧",
+    "[咖啡]" to "☕",
+    "[太阳]" to "☀️",
+    "[月亮]" to "🌙",
+    "[偷笑]" to "😏",
+    "[害羞]" to "😊",
+    "[得意]" to "😎",
+    "[惊讶]" to "😲",
+    "[委屈]" to "🥺",
+    "[可怜]" to "🥺",
+    "[发怒]" to "😡",
+    "[撇嘴]" to "😏",
+    "[白眼]" to "🙄",
+    "[大哭]" to "😭",
+    "[奋斗]" to "💪",
+    "[疑问]" to "❓",
+    "[睡]" to "😴",
+    "[晕]" to "😵",
+    "[衰]" to "😞",
+    "[敲打]" to "🔨",
+    "[再见]" to "👋",
+    "[擦汗]" to "😓",
+    "[抠鼻]" to "🤏",
+    "[坏笑]" to "😏",
+    "[呲牙]" to "😁",
+    "[调皮]" to "😜",
+    "[憨笑]" to "😄",
+    "[亲亲]" to "😘",
+    "[色]" to "😍",
+    "[闭嘴]" to "🤐",
+)
+
+private fun emojiText(raw: String): String {
+    if (!raw.contains('[')) return raw
+    var out = raw
+    for ((k, v) in EMOJI_MAP) {
+        if (out.contains(k)) out = out.replace(k, v)
+    }
+    return out
+}
+
 @Composable
 private fun CommentRow(
     c: Comment,
@@ -730,8 +790,9 @@ private fun CommentRow(
                 )
             }
             Spacer(Modifier.height(2.dp))
+            val renderedContent = emojiText(c.content)
             BasicText(
-                text = if (c.replyTo.isBlank()) AnnotatedString(c.content)
+                text = if (c.replyTo.isBlank()) AnnotatedString(renderedContent)
                 else buildAnnotatedString {
                     withStyle(
                         SpanStyle(
@@ -739,7 +800,7 @@ private fun CommentRow(
                             fontWeight = FontWeight.Medium,
                         )
                     ) { append("回复 @${c.replyTo}：") }
-                    append(c.content)
+                    append(renderedContent)
                 },
                 style = TextStyle(
                     fontSize = if (isReply) 12.5.sp else 13.sp,
@@ -750,10 +811,10 @@ private fun CommentRow(
             if (c.zan > 0) {
                 Spacer(Modifier.height(2.dp))
                 BasicText(
-                    text = "赞 ${c.zan}",
+                    text = "👍 ${c.zan}",
                     style = TextStyle(
-                        fontSize = 9.5.sp,
-                        color = colors.accent.copy(alpha = 0.7f),
+                        fontSize = 10.sp,
+                        color = colors.accent.copy(alpha = 0.8f),
                     ),
                 )
             }

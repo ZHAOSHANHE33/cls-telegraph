@@ -759,34 +759,42 @@ private fun CommentRow(
         Spacer(Modifier.width(if (isReply) 7.dp else 9.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // 昵称 + 属地合并成一条可截断文本，只有一个 weight，
+                // 时间固定在最右，不会因昵称长短左右漂移
                 BasicText(
-                    text = c.name,
-                    style = TextStyle(
-                        fontSize = if (isReply) 10.5.sp else 11.sp,
-                        color = colors.summary,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                fontSize = if (isReply) 10.5.sp else 11.sp,
+                                color = colors.summary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        ) { append(c.name) }
+                        if (c.region.isNotEmpty()) {
+                            withStyle(
+                                SpanStyle(
+                                    fontSize = 9.5.sp,
+                                    color = colors.summary.copy(alpha = 0.62f),
+                                )
+                            ) {
+                                append("  ")
+                                append(c.region)
+                            }
+                        }
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                 )
-                if (c.region.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    BasicText(
-                        text = c.region,
-                        style = TextStyle(
-                            fontSize = 9.5.sp,
-                            color = colors.summary.copy(alpha = 0.62f),
-                        ),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 BasicText(
                     text = formatTime(c.time),
                     style = TextStyle(
                         fontSize = 9.5.sp,
                         color = colors.summary.copy(alpha = 0.62f),
                     ),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             Spacer(Modifier.height(2.dp))

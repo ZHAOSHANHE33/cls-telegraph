@@ -983,7 +983,7 @@ private fun DataNote(colors: CouiPageColors) {
         )
         Spacer(Modifier.height(4.dp))
         BasicText(
-            text = "指数与分时：腾讯行情　·　成交额、涨跌家数、主力净流入：东方财富（沪+深+北）　·　市场温度：财联社首页",
+            text = "指数、分时与成交额：腾讯行情　·　涨跌家数：东方财富 / ashareapi　·　主力净流入：东方财富　·　市场温度：财联社首页",
             style = TextStyle(
                 fontSize = 10.sp,
                 color = colors.summary.copy(alpha = 0.55f),

@@ -21,8 +21,8 @@ android {
         applicationId = "com.whale.cls"
         minSdk = 36
         targetSdk = 37
-        versionCode = 22
-        versionName = "3.6"
+        versionCode = 23
+        versionName = "3.7"
     }
 
     buildTypes {

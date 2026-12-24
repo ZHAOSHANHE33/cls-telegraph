@@ -436,7 +436,7 @@ object ClsApi {
      */
     suspend fun marketOverview(): MarketOverview = withContext(Dispatchers.IO) {
         val quoteRaw = request(
-            "https://qt.gtimg.cn/q=sh000001,sz399001,sz399006,sh000688",
+            "https://qt.gtimg.cn/q=sh000001,sz399001,sz399006,sh000688,bj899050",
             null,
             "https://gu.qq.com/",
             Charset.forName("GBK"),
@@ -451,7 +451,7 @@ object ClsApi {
         fun f(code: String, i: Int): Float =
             fields[code]?.getOrNull(i)?.toFloatOrNull() ?: 0f
 
-        // 成交额与涨跌家数改用东方财富接口，此处只保留指数点位与涨跌幅
+        // 腾讯行情第 37 位为指数成交额（万元），沪 + 深 + 北合计作为两市成交额
 
         val cards = listOf(
             "sh000001" to "上证",
@@ -475,7 +475,7 @@ object ClsApi {
                 ?.groupValues?.getOrNull(1)?.toFloatOrNull()
         }.getOrNull() ?: 0f
 
-        // 全市场涨跌家数 / 成交额 / 主力净流入：东方财富，沪 + 深 + 北三市相加
+        // 全市场涨跌家数 / 成交额 / 主力净流入：优先东方财富，沪 + 深 + 北三市相加
         // f104/f105/f106 = 该市场全部个股的 涨/跌/平 家数（不是成分股）
         // f6 = 成交额（元），f62 = 主力净流入（元）
         val emRaw = request(
@@ -488,8 +488,9 @@ object ClsApi {
 
         var up = 0
         var down = 0
-        var turnoverYuan = 0.0
+        var emTurnoverYuan = 0.0
         var inflowYuan = 0.0
+        var emOk = false
 
         runCatching {
             val arr = JSONObject(emRaw).getJSONObject("data").getJSONArray("diff")
@@ -497,10 +498,32 @@ object ClsApi {
                 val o = arr.getJSONObject(i)
                 up += o.optInt("f104", 0)
                 down += o.optInt("f105", 0)
-                turnoverYuan += o.optDouble("f6", 0.0)
+                emTurnoverYuan += o.optDouble("f6", 0.0)
                 inflowYuan += o.optDouble("f62", 0.0)
             }
+            emOk = up + down > 0
         }
+
+        // 东财 push2 在部分网络出口会被拦，此时用 ashareapi 当期涨跌分布兜底（沪深口径）
+        if (!emOk) {
+            val widthRaw = request(
+                "https://api.ashareapi.com/v1/changedist",
+                null,
+                "https://ashareapi.com/",
+            ).orEmpty()
+            runCatching {
+                val row = JSONObject(widthRaw).optJSONArray("structured")?.optJSONObject(0)
+                if (row != null) {
+                    up = row.optString("上涨").toIntOrNull() ?: 0
+                    down = row.optString("下跌").toIntOrNull() ?: 0
+                }
+            }
+        }
+
+        // 成交额优先腾讯沪 + 深 + 北（与指数同源，不依赖东财），东财作兜底
+        val tencentTurnoverYuan = listOf("sh000001", "sz399001", "bj899050")
+            .sumOf { f(it, 37).toDouble() * 10_000.0 }
+        val turnoverYuan = if (tencentTurnoverYuan > 0) tencentTurnoverYuan else emTurnoverYuan
 
         // 热门板块：腾讯申万二级板块榜，只取名称/涨幅/领涨股，不再做家数汇总（板块间有重叠）
         val sectorRaw = request(

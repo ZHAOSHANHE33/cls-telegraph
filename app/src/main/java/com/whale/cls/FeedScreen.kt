@@ -2,15 +2,14 @@ package com.whale.cls
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -31,15 +30,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -52,23 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -76,6 +63,12 @@ import androidx.compose.ui.unit.sp
 import com.itos.coui.layout.CouiPageColors
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Group
+import com.itos.coui.icon.Icon
+import com.itos.coui.topappbar.TopAppBarButton
+import com.itos.coui.topappbar.TopAppBarButtonGroup
+import com.itos.coui.topappbar.TopAppBarSearch
+import com.itos.coui.topappbar.TopAppBarSearchButton
+import com.itos.coui.topappbar.rememberCouiTopAppBarSearchState
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.theme.LocalCouiTextStyle
 import com.itos.coui.topappbar.CouiTopAppBarColors
@@ -91,7 +84,7 @@ private val GreenDown = Color(0xFF2FA05A)
 // ============ 财联社官方频道 ============
 data class FeedTab(val label: String, val category: String)
 
-private val FEED_TABS = listOf(
+internal val FEED_TABS = listOf(
     FeedTab("全部", ""),
     FeedTab("金十", "jin10"),
     FeedTab("加红", "red"),
@@ -131,6 +124,9 @@ fun FeedScreen(
     demoItems: List<Telegraph>? = null,
     openSearch: Boolean = false,
     onSearchOpened: () -> Unit = {},
+    tabIndex: Int = 0,
+    onTabChange: (Int) -> Unit = {},
+    onSearchActiveChange: (Boolean) -> Unit = {},
 ) {
     val dark = isSystemInDarkTheme()
     val colors = WallpaperPalette.colors(LocalContext.current, dark)
@@ -138,10 +134,9 @@ fun FeedScreen(
     val scope = rememberCoroutineScope()
     val feedState = rememberLazyListState()
     val searchState = rememberLazyListState()
-    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     // —— 浏览流 ——
     var pool by remember { mutableStateOf(demoItems.orEmpty()) }
-    var tabIndex by rememberSaveable { mutableStateOf(0) }
     var dateIndex by rememberSaveable { mutableStateOf(0) }
     // 每次重组现算：不能 remember，否则「今天」的时间基准会冻结在启动时刻
     val dates = buildDateTabs()
@@ -154,6 +149,8 @@ fun FeedScreen(
 
     // —— 搜索 ——
     var searchOpen by remember { mutableStateOf(false) }
+    var focusPending by remember { mutableStateOf(false) }
+    val searchBarState = rememberCouiTopAppBarSearchState(expanded = searchOpen)
     var query by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Telegraph>>(emptyList()) }
@@ -266,8 +263,17 @@ fun FeedScreen(
             searchTotal = r.total
             searchEnd = r.items.isEmpty()
             searching = false
-            searchState.scrollToItem(0)
+            if (r.items.isNotEmpty()) searchState.scrollToItem(0)
         }
+    }
+
+    fun closeSearch() {
+        searchOpen = false
+        focusPending = false
+        query = ""
+        submitted = ""
+        results = emptyList()
+        keyboard?.hide()
     }
 
     fun loadMoreSearch() {
@@ -309,16 +315,17 @@ fun FeedScreen(
     LaunchedEffect(openSearch) {
         if (openSearch) {
             searchOpen = true
+            focusPending = true
             onSearchOpened()
         }
     }
 
-    LaunchedEffect(searchOpen) {
-        if (searchOpen) {
-            delay(120)
-            runCatching { focus.requestFocus() }
-        }
+    // 搜索状态同步给根容器，用于隐藏频道条
+    LaunchedEffect(submitted) {
+        onSearchActiveChange(submitted.isNotEmpty())
     }
+
+    BackHandler(enabled = searchOpen) { closeSearch() }
 
     val feedNearBottom by remember(pool.size, feedEnd) {
         derivedStateOf {
@@ -350,15 +357,39 @@ fun FeedScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = colors.background,
         topBar = {
-            Column(Modifier.background(colors.background)) {
-                TopAppBar(
-                    colors = CouiTopAppBarColors(
-                        backgroundColor = colors.background,
-                        titleColor = colors.title,
-                        navigationIconColor = colors.title,
-                        actionIconColor = colors.title.copy(alpha = 0.78f),
-                    ),
-                    title = {
+            TopAppBar(
+                colors = CouiTopAppBarColors(
+                    backgroundColor = colors.background,
+                    titleColor = colors.title,
+                    navigationIconColor = colors.title,
+                    actionIconColor = colors.title.copy(alpha = 0.78f),
+                ),
+                title = {
+                    TopAppBarSearch(
+                        modifier = Modifier.fillMaxWidth(),
+                        state = searchBarState,
+                        query = query,
+                        onQueryChange = { query = it },
+                        onSearch = { runSearch(query) },
+                        placeholder = "搜历史电报、公司、事件",
+                        focusPending = focusPending,
+                        onFocused = { focusPending = false },
+                        trailingIcon = {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { closeSearch() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = IconClose,
+                                    contentDescription = "关闭搜索",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier
@@ -369,38 +400,30 @@ fun FeedScreen(
                             Spacer(Modifier.width(8.dp))
                             BasicText(text = "电报", style = LocalCouiTextStyle.current)
                         }
-                    },
-                    actions = {
-                        TopIconButton(
-                            tint = colors.title.copy(alpha = if (searchOpen) 1f else 0.78f),
+                    }
+                },
+                actions = {
+                    TopAppBarButtonGroup {
+                        TopAppBarSearchButton(
+                            state = searchBarState,
                             onClick = {
-                                if (searchOpen) {
-                                    searchOpen = false
-                                    query = ""
-                                    submitted = ""
-                                    results = emptyList()
-                                } else {
-                                    searchOpen = true
-                                }
+                                searchOpen = true
+                                focusPending = true
                             },
-                        ) { c -> SearchIcon(c, Modifier.fillMaxSize()) }
-                        TopIconButton(
-                            tint = colors.title.copy(alpha = 0.78f),
+                            contentDescription = "搜索",
+                        )
+                        TopAppBarButton(
                             onClick = { scope.launch { refresh(false) } },
-                        ) { c -> RefreshIcon(c, Modifier.fillMaxSize()) }
-                    },
-                )
-
-                // COUI 官方频道条：自带惯性滚动与选中胶囊光效
-                if (submitted.isEmpty()) {
-                    FilterRow(
-                        tabs = FEED_TABS,
-                        selected = tabIndex,
-                        colors = colors,
-                        onSelect = { tabIndex = it },
-                    )
-                }
-            }
+                        ) {
+                            Icon(
+                                imageVector = IconRefresh,
+                                contentDescription = "刷新",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                },
+            )
         },
     ) { padding ->
         Column(
@@ -410,20 +433,9 @@ fun FeedScreen(
                 .consumeWindowInsets(padding)
                 .imePadding()
         ) {
-            if (searchOpen) {
-                SearchField(
-                    query = query,
-                    focus = focus,
-                    colors = colors,
-                    onQueryChange = { query = it },
-                    onSubmit = { runSearch(query) },
-                    onClose = {
-                        searchOpen = false
-                        query = ""
-                        submitted = ""
-                        results = emptyList()
-                    },
-                )
+            // 频道条由根容器浮在列表上方，这里留出 48dp 高度
+            if (submitted.isEmpty()) {
+                Spacer(Modifier.height(48.dp))
             }
 
             if (submitted.isEmpty()) {
@@ -949,49 +961,6 @@ private fun StockTag(text: String, colors: CouiPageColors) {
     }
 }
 
-// ============ 筛选条 ============
-@Composable
-private fun FilterRow(
-    tabs: List<FeedTab>,
-    selected: Int,
-    colors: CouiPageColors,
-    onSelect: (Int) -> Unit,
-) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        items(tabs.size) { index ->
-            val active = index == selected
-            val bg by animateColorAsState(
-                if (active) colors.accent else colors.title.copy(alpha = 0.05f),
-                label = "chipBg",
-            )
-            val fg by animateColorAsState(
-                if (active) Color.White else colors.title.copy(alpha = 0.78f),
-                label = "chipFg",
-            )
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(bg)
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 13.dp, vertical = 6.5.dp)
-            ) {
-                BasicText(
-                    text = tabs[index].label,
-                    style = TextStyle(
-                        fontSize = 12.5.sp,
-                        color = fg,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun DateRow(
     dates: List<DateTab>,
@@ -1064,78 +1033,6 @@ private fun SearchHeader(
         BasicText(
             text = if (total > 0) "共 $total 条 · 已载 $loaded" else "搜索中…",
             style = TextStyle(fontSize = 11.sp, color = colors.summary),
-        )
-    }
-}
-
-// ============ 搜索框 ============
-@Composable
-private fun SearchField(
-    query: String,
-    focus: FocusRequester,
-    colors: CouiPageColors,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.title.copy(alpha = 0.055f))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchIcon(colors.summary, Modifier.size(15.dp))
-        Spacer(Modifier.width(9.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                BasicText(
-                    text = "搜历史电报、公司、事件",
-                    style = TextStyle(fontSize = 13.sp, color = colors.summary.copy(alpha = 0.65f)),
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 13.sp, color = colors.title),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus),
-            )
-        }
-        if (query.isNotEmpty()) {
-            Box(
-                Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(colors.summary.copy(alpha = 0.2f))
-                    .clickable { onQueryChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = "×",
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        color = colors.background,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-        }
-        BasicText(
-            text = "取消",
-            style = TextStyle(
-                fontSize = 12.sp,
-                color = colors.accent,
-                fontWeight = FontWeight.Medium,
-            ),
-            modifier = Modifier.clickable { onClose() },
         )
     }
 }
@@ -1287,69 +1184,5 @@ private fun ListEnd(colors: CouiPageColors, text: String) {
             text = "— $text —",
             style = TextStyle(fontSize = 11.sp, color = colors.summary.copy(alpha = 0.7f)),
         )
-    }
-}
-
-// ============ 顶栏按钮与图标 ============
-@Composable
-private fun TopIconButton(
-    tint: Color,
-    onClick: () -> Unit,
-    glyph: @Composable (Color) -> Unit,
-) {
-    Box(
-        Modifier
-            .padding(horizontal = 2.dp)
-            .size(38.dp)
-            .clip(CircleShape)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(17.dp)) { glyph(tint) }
-    }
-}
-
-@Composable
-private fun SearchIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val sw = 1.9.dp.toPx()
-        val r = size.minDimension * 0.33f
-        drawCircle(
-            color = color,
-            radius = r,
-            center = Offset(size.width * 0.42f, size.height * 0.42f),
-            style = Stroke(width = sw),
-        )
-        drawLine(
-            color = color,
-            start = Offset(size.width * 0.66f, size.height * 0.66f),
-            end = Offset(size.width * 0.92f, size.height * 0.92f),
-            strokeWidth = sw,
-            cap = StrokeCap.Round,
-        )
-    }
-}
-
-@Composable
-private fun RefreshIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val sw = 1.9.dp.toPx()
-        val inset = sw * 1.0f
-        drawArc(
-            color = color,
-            startAngle = -55f,
-            sweepAngle = 285f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = Size(size.width - inset * 2, size.height - inset * 2),
-            style = Stroke(width = sw, cap = StrokeCap.Round),
-        )
-        val path = Path().apply {
-            moveTo(size.width * 0.70f, size.height * 0.02f)
-            lineTo(size.width * 0.99f, size.height * 0.18f)
-            lineTo(size.width * 0.68f, size.height * 0.27f)
-            close()
-        }
-        drawPath(path, color)
     }
 }

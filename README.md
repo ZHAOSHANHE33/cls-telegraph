@@ -15,7 +15,7 @@
 - **七个官方频道**：全部 / 加红 / 公司 / 看盘 / 港美股 / 基金 / 提醒
 - **日期筛选**：今天 / 昨天 / 前天
 - **评论**：展开即载入，子回复按需拉取
-- **搜索**：关键词检索历史电报，支持继续加载
+- **搜索**：顶栏放大镜展开为 COUI 搜索胶囊，关键词检索历史电报，支持继续加载
 - **新电报提醒**：停留在顶部自动插入，滑下去时用浮层提示
 
 ### 金十快讯
@@ -35,7 +35,7 @@
 
 ### 分享
 
-长按任意电报打开分享面板：
+长按任意电报打开分享面板（COUI BottomSheet，大屏自动居中）：
 
 - **双版式**：双联票卡 / 纸墨刊物（衬线排版，自动拆出【标题】）
 - **四色调**：白 / 暖白 / 墨黑 / 深蓝
@@ -107,8 +107,8 @@ Release 说明由 [`build.yml`](.github/workflows/build.yml) 从提交记录自�
 
 ## 技术栈
 
-- Kotlin 2.1 · Jetpack Compose（BOM alpha）
-- [COUI](https://github.com/ItosEO/COUI-Kit) alpha20（ColorOS 设计语言）
+- Kotlin 2.4 · Jetpack Compose（BOM 2026.11.01）
+- [COUI](https://github.com/ItosEO/COUI-Kit) 17.0.3（ColorOS 17 设计语言）
 - ZXing 3.5.3（二维码）
 - AGP 9.4.1 · compileSdk 37.1 · minSdk 36
 

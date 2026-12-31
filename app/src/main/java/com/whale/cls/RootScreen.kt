@@ -3,11 +3,16 @@ package com.whale.cls
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -16,16 +21,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.chip.ChipTabRow
+import com.itos.coui.chip.CouiChipTabItem
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar
 
 /**
- * 根容器：行情 / 信息 两个页面 + 底部悬浮导航。
+ * 根容器：行情 / 信息 两个页面 + 底部悬浮导航 + 电报频道条。
  *
- * 底部导航用 COUI 的 NavigationBar，自己建了一个采样源：
+ * 底部导航与频道条都用 COUI 浮动组件，自己建了一个采样源：
  *  - 页面内容挂在 `.couiBackdrop(backdrop)` 上作为源
- *  - NavigationBar 是兄弟节点，消费该源做实时模糊
+ *  - NavigationBar / ChipTabRow 是兄弟节点，消费该源做实时模糊
  * 两者必须保持兄弟关系，否则会自采样（见官方 backdrop 文档）。
  */
 @Composable
@@ -35,8 +42,14 @@ fun RootScreen() {
         ?: CouiPageDefaults.themeColors(dark)
     var tab by rememberSaveable { mutableStateOf(1) } // 1 = 信息，默认
     var wantSearch by rememberSaveable { mutableStateOf(false) }
+    var feedTab by rememberSaveable { mutableStateOf(0) }
+    var feedSearching by remember { mutableStateOf(false) }
 
     val backdrop = rememberCouiBackdrop()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val feedItems = remember {
+        FEED_TABS.mapIndexed { index, item -> CouiChipTabItem(index, item.label) }
+    }
 
     Box(Modifier.fillMaxSize()) {
         // 采样源：必须与底色挂在同一节点，否则采到空图层会出现黑块
@@ -61,9 +74,26 @@ fun RootScreen() {
                     else -> FeedScreen(
                         openSearch = wantSearch,
                         onSearchOpened = { wantSearch = false },
+                        tabIndex = feedTab,
+                        onTabChange = { feedTab = it },
+                        onSearchActiveChange = { feedSearching = it },
                     )
                 }
             }
+        }
+
+        // 频道条：位于采样源之外，采样下方列表内容做玻璃材质；顶栏高度 52dp
+        if (tab == 1 && !feedSearching) {
+            ChipTabRow(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTop + 52.dp)
+                    .fillMaxWidth(),
+                items = feedItems,
+                selectedKey = feedTab,
+                onSelectedKeyChange = { feedTab = it as Int },
+                backdrop = backdrop,
+            )
         }
 
         // 消费者：底部导航（兄弟节点，浮在内容之上）
@@ -77,6 +107,7 @@ fun RootScreen() {
                 CouiNavigationItem("信息", IconBolt, IconBolt),
             ),
             selectedIndex = tab,
+            showSelectionIndicator = true,
             onSelection = { tab = it },
         )
     }

@@ -1,19 +1,12 @@
 package com.whale.cls.update
 
-import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,17 +14,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.foundation.text.BasicText
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.dialog.CouiDialogPlacement
+import com.itos.coui.layout.CouiPageColors
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.progressbar.ProgressBar
+import com.itos.coui.sheet.BottomSheet
+import com.itos.coui.text.CouiTextKind
+import com.itos.coui.text.Text
+import com.whale.cls.WallpaperPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Stage { Checking, UpToDate, Available, Downloading, Ready, Failed }
@@ -39,11 +39,15 @@ private enum class Stage { Checking, UpToDate, Available, Downloading, Ready, Fa
 /**
  * 更新面板：检查 → 展示新版本 → 下载（带进度）→ 安装。
  * 安装前会校验 canRequestPackageInstalls()，没权限先引导去设置页。
+ * 用 COUI BottomSheet + Button + ProgressBar 承载，跟随壁纸取色与深色模式。
  */
 @Composable
 fun UpdateSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val dark = isSystemInDarkTheme()
+    val colors = WallpaperPalette.colors(ctx, dark) ?: CouiPageDefaults.themeColors(dark)
+    val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
 
     var stage by remember { mutableStateOf(Stage.Checking) }
     var release by remember { mutableStateOf<ReleaseInfo?>(null) }
@@ -52,6 +56,16 @@ fun UpdateSheet(onDismiss: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var downloadedMb by remember { mutableStateOf(0.0) }
     var speedKb by remember { mutableStateOf(0) }
+    val visible = remember { mutableStateOf(true) }
+
+    fun dismiss() {
+        if (!visible.value) return
+        visible.value = false
+        scope.launch {
+            delay(240)
+            onDismiss()
+        }
+    }
 
     LaunchedEffect(Unit) {
         AppUpdate.fetchLatest()
@@ -65,80 +79,85 @@ fun UpdateSheet(onDismiss: () -> Unit) {
             }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    BottomSheet(
+        visible = visible,
+        onDismissRequest = { dismiss() },
+        placement = if (wide) CouiDialogPlacement.Center else CouiDialogPlacement.Bottom,
+        titleContent = { Text(text = "检查更新", kind = CouiTextKind.SheetTitle) },
+    ) {
         Column(
             Modifier
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .padding(20.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText(
-                    text = "检查更新",
-                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A1A1A)),
-                )
-                Spacer(Modifier.weight(1f))
-                BasicText(
-                    text = "当前 v${AppUpdate.currentVersion}",
-                    style = TextStyle(fontSize = 11.sp, color = Color(0xFF9AA0A8)),
-                )
-            }
+            BasicText(
+                text = "当前 v${AppUpdate.currentVersion}",
+                style = TextStyle(fontSize = 11.sp, color = colors.summary),
+            )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             when (stage) {
-                Stage.Checking -> Hint("正在查询最新版本…")
+                Stage.Checking -> Hint("正在查询最新版本…", colors)
 
-                Stage.UpToDate -> Hint("已经是最新版了")
+                Stage.UpToDate -> Hint("已经是最新版了", colors)
 
-                Stage.Failed -> Hint("检查失败：$message")
+                Stage.Failed -> Hint("检查失败：$message", colors)
 
                 Stage.Available -> {
                     val r = release
                     BasicText(
                         text = "发现 v${r?.version ?: ""}",
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFFE0403A)),
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.accent),
                     )
                     Spacer(Modifier.height(10.dp))
                     BasicText(
                         text = "更新内容",
-                        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFF7A7F88)),
+                        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = colors.summary),
                     )
                     Spacer(Modifier.height(4.dp))
                     BasicText(
                         text = r?.notes?.take(400)?.ifBlank { "（本次更新未填写说明）" } ?: "（无）",
-                        style = TextStyle(fontSize = 11.5.sp, lineHeight = 18.sp, color = Color(0xFF5F5E5A)),
+                        style = TextStyle(fontSize = 11.5.sp, lineHeight = 18.sp, color = colors.title.copy(alpha = 0.78f)),
                     )
                     Spacer(Modifier.height(14.dp))
-                    PrimaryButton("下载并安装") {
-                        val url = r?.apkUrl ?: return@PrimaryButton
-                        stage = Stage.Downloading
-                        scope.launch {
-                            AppUpdate.download(ctx, url) { pg ->
-                                sourceLabel = pg.source.label
-                                if (pg.percent >= 0) progress = pg.percent
-                                downloadedMb = pg.bytes / 1024.0 / 1024.0
-                                speedKb = (pg.speedBps / 1024).toInt()
-                            }.onSuccess { file ->
-                                if (!AppUpdate.canInstall(ctx)) {
-                                    message = "需要先允许安装未知来源应用"
-                                    stage = Stage.Ready
-                                } else {
-                                    AppUpdate.install(ctx, file)
-                                    stage = Stage.Ready
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val url = release?.apkUrl
+                            if (url != null) {
+                                stage = Stage.Downloading
+                                scope.launch {
+                                    AppUpdate.download(ctx, url) { pg ->
+                                        sourceLabel = pg.source.label
+                                        if (pg.percent >= 0) progress = pg.percent
+                                        downloadedMb = pg.bytes / 1024.0 / 1024.0
+                                        speedKb = (pg.speedBps / 1024).toInt()
+                                    }.onSuccess { file ->
+                                        if (!AppUpdate.canInstall(ctx)) {
+                                            message = "需要先允许安装未知来源应用"
+                                            stage = Stage.Ready
+                                        } else {
+                                            AppUpdate.install(ctx, file)
+                                            stage = Stage.Ready
+                                        }
+                                    }.onFailure {
+                                        message = it.message ?: "下载失败"
+                                        stage = Stage.Failed
+                                    }
                                 }
-                            }.onFailure {
-                                message = it.message ?: "下载失败"
-                                stage = Stage.Failed
                             }
-                        }
+                        },
+                        style = CouiButtonStyle.Primary,
+                    ) {
+                        Text(text = "下载并安装", kind = CouiTextKind.Button)
                     }
                 }
 
                 Stage.Downloading -> {
                     BasicText(
                         text = if (progress > 0) "下载中 $progress%" else "下载中…",
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A1A1A)),
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.title),
                     )
                     Spacer(Modifier.height(4.dp))
                     BasicText(
@@ -147,32 +166,29 @@ fun UpdateSheet(onDismiss: () -> Unit) {
                             if (speedKb > 0) append(" · $speedKb KB/s")
                             if (sourceLabel.isNotBlank()) append(" · $sourceLabel")
                         },
-                        style = TextStyle(fontSize = 11.sp, color = Color(0xFF7A7F88)),
+                        style = TextStyle(fontSize = 11.sp, color = colors.summary),
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        Modifier
+                    Spacer(Modifier.height(8.dp))
+                    ProgressBar(
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFFEDEFF2)),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(if (progress > 0) progress / 100f else 0.08f)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(Color(0xFFE0403A)),
-                        )
-                    }
+                            .height(40.dp),
+                        progress = progress.coerceIn(0, 100) / 100f,
+                        playing = true,
+                        onSeek = null,
+                    )
                 }
 
                 Stage.Ready -> {
-                    Hint(message.ifBlank { "安装包已下载，请在弹出的安装器中确认" })
+                    Hint(message.ifBlank { "安装包已下载，请在弹出的安装器中确认" }, colors)
                     if (!AppUpdate.canInstall(ctx)) {
                         Spacer(Modifier.height(12.dp))
-                        PrimaryButton("去开启安装权限") {
-                            AppUpdate.openInstallSettings(ctx)
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { AppUpdate.openInstallSettings(ctx) },
+                            style = CouiButtonStyle.Primary,
+                        ) {
+                            Text(text = "去开启安装权限", kind = CouiTextKind.Button)
                         }
                     }
                 }
@@ -182,27 +198,9 @@ fun UpdateSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Hint(text: String) {
+private fun Hint(text: String, colors: CouiPageColors) {
     BasicText(
         text = text,
-        style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color(0xFF5F5E5A)),
+        style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = colors.summary),
     )
-}
-
-@Composable
-private fun PrimaryButton(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
-            .background(Color(0xFFE0403A))
-            .clickable { onClick() }
-            .padding(vertical = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
-            text = label,
-            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White),
-        )
-    }
 }

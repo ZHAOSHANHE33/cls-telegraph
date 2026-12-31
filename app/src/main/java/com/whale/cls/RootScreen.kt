@@ -17,8 +17,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.chip.ChipTabRow
@@ -83,6 +89,8 @@ fun RootScreen() {
         }
 
         // 频道条：位于采样源之外，采样下方列表内容做玻璃材质；顶栏高度 52dp
+        // 字体与配色按原自绘样式收敛：COUI 预设 Chip 是 14sp / Medium，这里改回 12.5sp / Normal，
+        // 选中态沿用主题色实心胶囊 + 白字（默认是中性玻璃底）
         if (tab == 1 && !feedSearching) {
             ChipTabRow(
                 modifier = Modifier
@@ -93,6 +101,17 @@ fun RootScreen() {
                 selectedKey = feedTab,
                 onSelectedKeyChange = { feedTab = it as Int },
                 backdrop = backdrop,
+                dark = dark,
+                itemSpacing = 7.dp,
+                contentColor = colors.title.copy(alpha = 0.78f),
+                selectedColor = colors.accent,
+                selectedContentColor = Color.White,
+                textStyle = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
             )
         }
 
